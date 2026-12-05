@@ -41,9 +41,10 @@ spring:
         order_updates: true
         order_inserts: true
 
-  liquibase:
+  flyway:
     enabled: true
-    change-log: classpath:db/changelog/db.changelog-master.yaml
+    locations: classpath:db/migration
+    baseline-on-migrate: false
 
   data:
     redis:

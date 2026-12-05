@@ -30,10 +30,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         if (authorization != null && authorization.startsWith("Bearer ")) {
             try {
-                var principal = jwtService.parse(authorization.substring(7));
+                var userId = jwtService.parseUserId(authorization.substring(7));
 
-                var authentication = UsernamePasswordAuthenticationToken.authenticated(principal,
-                        null, List.of());
+                var authentication = UsernamePasswordAuthenticationToken.authenticated(
+                        userId, null, List.of());
 
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             } catch (RuntimeException invalidTokenException) {

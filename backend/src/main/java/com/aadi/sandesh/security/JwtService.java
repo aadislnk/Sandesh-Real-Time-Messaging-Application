@@ -19,16 +19,19 @@ public class JwtService {
     private final SecretKey signingKey;
     private final Duration accessTokenTtl;
 
-    public JwtService(@Value("${sandesh.security.jwt-secret}") String jwtSecret,@Value("${sandesh.security.access-token-ttl}") Duration accessTokenTtl) {
+    public JwtService(
+            @Value("${sandesh.security.jwt-secret}") String jwtSecret,
+            @Value("${sandesh.security.access-token-ttl}") Duration accessTokenTtl) {
         this.signingKey = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
         this.accessTokenTtl = accessTokenTtl;
     }
 
-    public IssuedToken issue(UserAccount user){
+    public IssuedToken issue(UserAccount user) {
         var now = Instant.now();
         var expiresAt = now.plus(accessTokenTtl);
 
-        var token = Jwts.builder().subject(user.getId().toString())
+        var token = Jwts.builder()
+                .subject(user.getId().toString())
                 .claim("email", user.getEmail())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiresAt))
@@ -38,14 +41,12 @@ public class JwtService {
         return new IssuedToken(token, expiresAt);
     }
 
-    public ChatPrincipal parse(String token){
-       Claims claims = Jwts.parser()
-               .verifyWith(signingKey)
-               .build()
-               .parseSignedClaims(token).getPayload();
-
-
-        return new ChatPrincipal(
-                UUID.fromString(claims.getSubject()), claims.get("email", String.class));
+    public UUID parseUserId(String token) {
+        Claims claims = Jwts.parser()
+                .verifyWith(signingKey)
+                .build()
+                .parseSignedClaims(token)
+                .getPayload();
+        return UUID.fromString(claims.getSubject());
     }
 }

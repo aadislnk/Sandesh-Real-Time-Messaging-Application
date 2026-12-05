@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import AppShell from '../components/AppShell'
 import Button from '../components/Button'
 import Dialog from '../components/Dialog'
@@ -11,7 +11,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { errorMessage } from '../api/apiError'
 import { listConversations, getConversation, createConversation, addMember, removeMember, renameConversation, deleteConversation } from '../conversations/conversationApi'
 import { dedupeConversations, findDirectConversation, upsertConversation } from '../conversations/conversationStore'
-import { searchUsers } from '../users/userApi'
+import { searchUsers, listIncomingConnectionRequests } from '../users/userApi'
 import { acknowledge, sendMessage, syncMessages } from '../messages/messageApi'
 import { createClientMessageId } from '../messages/clientMessageId'
 import { mergeMessages, messageStatus } from '../messages/messageStore'
@@ -19,15 +19,24 @@ import { searchMessages } from '../search/searchApi'
 import { createRealtimeClient } from '../realtime/stompClient'
 import { eventPayload } from '../realtime/realtimeEvents'
 import TypingIndicator from '../typing/TypingIndicator'
+import DiscoverPage from './DiscoverPage'
+import RequestsPage from './RequestsPage'
 
 export default function ChatPage() {
-  const { token, user, logout } = useAuth(); const navigate = useNavigate()
+  const { token, user, logout } = useAuth(); const navigate = useNavigate(); const location = useLocation()
   const [conversations, setConversations] = useState([]); const [activeId, setActiveId] = useState(null); const [messages, setMessages] = useState([])
   const [loading, setLoading] = useState(true); const [messageLoading, setMessageLoading] = useState(false); const [error, setError] = useState(null); const [connection, setConnection] = useState('connecting')
-  const [typingName, setTypingName] = useState(''); const [dialog, setDialog] = useState(null); const [toast, setToast] = useState('')
-  const realtime = useRef(null); const activeRef = useRef(activeId); const messagesRef = useRef(messages); const typingTimer = useRef(null); const acknowledged = useRef(new Set()); const syncRequest = useRef(0)
+  const [requestCount, setRequestCount] = useState(0); const [typingName, setTypingName] = useState(''); const [dialog, setDialog] = useState(null); const [toast, setToast] = useState('')
+  const realtime = useRef(null); const activeRef = useRef(activeId); const sectionRef = useRef('chats'); const messagesRef = useRef(messages); const typingTimer = useRef(null); const acknowledged = useRef(new Set()); const syncRequest = useRef(0)
+  const section = location.pathname.startsWith('/discover') ? 'discover' : location.pathname.startsWith('/requests') ? 'requests' : 'chats'
   activeRef.current = activeId; messagesRef.current = messages
+  sectionRef.current = section
   const active = conversations.find((item) => item.id === activeId)
+
+  const refreshRequestCount = useCallback(async () => {
+    const requests = await listIncomingConnectionRequests(token)
+    setRequestCount(requests.length)
+  }, [token])
 
   const refreshConversations = useCallback(async (selectFirst = true) => {
     try {
@@ -39,7 +48,7 @@ export default function ChatPage() {
   }, [token])
 
   const sync = useCallback(async (id = activeRef.current) => {
-    if (!id) return
+    if (!id || sectionRef.current !== 'chats') return
     const requestId = ++syncRequest.current
     setMessageLoading(true)
     try {
@@ -57,29 +66,41 @@ export default function ChatPage() {
     }
   }, [token])
 
-  useEffect(() => { refreshConversations().catch(() => {}) }, [refreshConversations])
   useEffect(() => {
-    if (!activeId) return undefined
+    if (location.pathname === '/') navigate('/chat', { replace: true })
+    else if (!['/chat', '/discover', '/requests'].includes(location.pathname)) navigate('/chat', { replace: true })
+  }, [location.pathname, navigate])
+  useEffect(() => { refreshConversations().catch(() => {}) }, [refreshConversations])
+  useEffect(() => { refreshRequestCount().catch(() => {}) }, [refreshRequestCount])
+  useEffect(() => {
+    if (!activeId || section !== 'chats') return undefined
     setMessages([]); acknowledged.current = new Set()
-    getConversation(token, activeId).then((detail) => setConversations((items) => items.map((item) => item.id === detail.id ? detail : item))).catch(() => {})
+    setConversations((items) => items.map((item) => item.id === activeId ? { ...item, unreadCount: 0 } : item))
+    getConversation(token, activeId).then((detail) => setConversations((items) => items.map((item) => item.id === detail.id ? { ...detail, unreadCount: 0 } : item))).catch(() => {})
     sync(activeId)
     return () => { syncRequest.current += 1; setMessages([]); setTypingName('') }
-  }, [activeId, sync, token])
+  }, [activeId, section, sync, token])
   useEffect(() => {
-    if (!activeId) return
+    if (!activeId || section !== 'chats') return
     messages.filter((message) => message.id && message.senderId !== user.id && !acknowledged.current.has(message.id)).forEach((message) => {
       acknowledged.current.add(message.id)
       acknowledge(token, activeId, message.id, 'READ').catch(() => {})
     })
-  }, [messages, activeId, token, user.id])
+  }, [messages, activeId, section, token, user.id])
   useEffect(() => {
     const client = createRealtimeClient({
-      token, onStatus: setConnection, onReconnect: () => { refreshConversations(false); sync() },
+      token, onStatus: setConnection, onReconnect: () => { refreshConversations(false); if (sectionRef.current === 'chats') sync() },
       onEvent: (event) => {
         const payload = eventPayload(event)
         if (event.type === 'MESSAGE_CREATED' && payload) {
-          setConversations((items) => items.map((item) => item.id === event.conversationId ? { ...item, latestMessagePreview: payload.content } : item))
-          if (event.conversationId === activeRef.current) setMessages((current) => mergeMessages(current, [payload]))
+          const visible = sectionRef.current === 'chats' && event.conversationId === activeRef.current
+          setConversations((items) => items.map((item) => item.id === event.conversationId ? {
+            ...item,
+            latestMessagePreview: payload.content,
+            latestMessageAt: payload.createdAt || item.latestMessageAt,
+            unreadCount: visible ? 0 : payload.senderId !== user.id && payload.type !== 'SYSTEM' ? (item.unreadCount || 0) + 1 : item.unreadCount || 0
+          } : item))
+          if (visible) setMessages((current) => mergeMessages(current, [payload]))
         } else if (event.type === 'MESSAGE_DELIVERED' || event.type === 'MESSAGE_READ') {
           setMessages((current) => current.map((message) => message.id === payload?.messageId && message.senderId === user.id ? { ...message, receiptState: payload.receiptState } : message))
         } else if (event.type === 'CONVERSATION_CREATED' || event.type === 'CONVERSATION_UPDATED') {
@@ -102,21 +123,36 @@ export default function ChatPage() {
     try {
       const response = await sendMessage(token, activeId, { clientMessageId, content: clean })
       setMessages((items) => mergeMessages(items, [{ ...response, optimistic: false }]))
-      setConversations((items) => items.map((item) => item.id === activeId ? { ...item, latestMessagePreview: response.content } : item))
+      setConversations((items) => items.map((item) => item.id === activeId ? { ...item, latestMessagePreview: response.content, latestMessageAt: response.createdAt, unreadCount: 0 } : item))
     } catch (e) {
       setMessages((items) => items.map((message) => message.clientMessageId === clientMessageId ? { ...message, optimistic: true, status: 'failed', error: errorMessage(e) } : message))
     }
   }
   function typing(yes) { realtime.current?.sendTyping(activeId, yes) }
 
-  return <AppShell conversations={conversations} activeId={activeId} onSelect={setActiveId} onNew={() => setDialog('create')} onSearch={() => setDialog('search')} loading={loading} connection={connection} onLogout={() => { realtime.current?.disconnect(); logout(); navigate('/login', { replace: true }) }} overlays={<>
-    <CreateDialog open={dialog === 'create'} token={token} conversations={conversations} userId={user.id} onClose={() => setDialog(null)} onCreated={(item) => { setConversations((items) => upsertConversation(items, item)); setActiveId(item.id); setDialog(null) }} />
-    <SearchDialog open={dialog === 'search'} token={token} conversations={conversations} onClose={() => setDialog(null)} onSelect={(id) => { setActiveId(id); setDialog(null) }} />
+  function openConversation(conversation) {
+    setConversations((items) => upsertConversation(items, conversation))
+    setActiveId(conversation.id)
+    navigate('/chat')
+  }
+
+  const content = section === 'discover'
+    ? <DiscoverPage token={token} userId={user.id} conversations={conversations} onOpenConversation={openConversation} onRequestsChanged={refreshRequestCount} />
+    : section === 'requests'
+      ? <RequestsPage token={token} onRequestsChanged={refreshRequestCount} />
+      : error && !conversations.length
+        ? <ErrorState error={error} retry={() => refreshConversations()} />
+        : !active
+          ? <div className="welcome-panel"><h1>Good conversations<br /><em>start here.</em></h1><p>Choose a conversation or start something new.</p><Button onClick={() => setDialog('create')}>Start a conversation <span>→</span></Button></div>
+          : <ChatView conversation={active} messages={messages} user={user} loading={messageLoading} onSend={send} onTyping={typing} typingName={typingName} onManage={() => setDialog('manage')} onBack={() => setActiveId(null)} />
+
+  return <AppShell section={section} conversations={conversations} activeId={activeId} onSelect={setActiveId} onNew={() => setDialog('create')} onSearch={() => setDialog('search')} loading={loading} requestCount={requestCount} connection={connection} onLogout={() => { realtime.current?.disconnect(); logout(); navigate('/login', { replace: true }) }} overlays={<>
+    <CreateDialog open={dialog === 'create'} token={token} conversations={conversations} userId={user.id} onClose={() => setDialog(null)} onCreated={(item) => { setDialog(null); openConversation(item) }} />
+    <SearchDialog open={dialog === 'search'} token={token} conversations={conversations} onClose={() => setDialog(null)} onSelect={(id) => { setActiveId(id); navigate('/chat'); setDialog(null) }} />
     <ManageDialog open={dialog === 'manage'} conversation={active} token={token} user={user} onClose={() => setDialog(null)} onUpdated={(item) => { setConversations((items) => items.map((x) => x.id === item.id ? item : x)); setDialog(null) }} onDeleted={() => { setDialog(null); refreshConversations(false) }} />
   </>}>
     <ConnectionStatus status={connection} />
-    {error && !conversations.length ? <ErrorState error={error} retry={() => refreshConversations()} /> : !active ? <div className="welcome-panel"><h1>Good conversations<br /><em>start here.</em></h1><p>Choose a conversation or start something new.</p><Button onClick={() => setDialog('create')}>Start a conversation <span>→</span></Button></div> :
-      <ChatView conversation={active} messages={messages} user={user} loading={messageLoading} onSend={send} onTyping={typing} typingName={typingName} onManage={() => setDialog('manage')} onBack={() => setActiveId(null)} />}
+    {section === 'chats' && loading && !conversations.length ? <LoadingState label="Loading conversations…" /> : content}
     {toast && <div className="toast" role="status">{toast}</div>}
   </AppShell>
 }
@@ -124,7 +160,7 @@ export default function ChatPage() {
 function ChatView({ conversation, messages, user, loading, onSend, onTyping, typingName, onManage, onBack }) {
   const other = conversation.members?.find((member) => member.userId !== user.id); const title = conversation.type === 'GROUP' ? conversation.title : (other?.displayName || 'Direct chat')
   return <section className="chat-view"><header className="chat-header"><button className="icon-button back-button" aria-label="Back to conversations" onClick={onBack}>←</button><span className="avatar">{title.slice(0, 1).toUpperCase()}</span><div><h2>{title}</h2>{conversation.type === 'GROUP' && <small>{conversation.members?.length || 0} members</small>}</div>{conversation.type === 'GROUP' && <button className="icon-button header-action" aria-label="Conversation settings" onClick={onManage}>•••</button>}</header>
-    <div className="timeline" aria-live="polite">{loading && !messages.length ? <LoadingState label="Loading messages…" /> : !messages.length ? <EmptyState title="No messages yet" icon="♡">Send the first message to get things started.</EmptyState> : messages.map((message) => message.type === 'SYSTEM' ? <div className="system-message" key={message.id || message.clientMessageId}>{message.content}</div> : <MessageBubble key={message.id || message.clientMessageId} message={message} own={message.senderId === user.id} userId={user.id} onRetry={() => onSend(message.content, message.clientMessageId)} />)}<TypingIndicator name={typingName} /></div>
+    <div className="timeline" aria-live="polite">{loading && !messages.length ? <LoadingState label="Loading messages…" /> : !messages.length ? <EmptyState title="No messages yet">Send the first message to get things started.</EmptyState> : messages.map((message) => message.type === 'SYSTEM' ? <div className="system-message" key={message.id || message.clientMessageId}>{message.content}</div> : <MessageBubble key={message.id || message.clientMessageId} message={message} own={message.senderId === user.id} userId={user.id} onRetry={() => onSend(message.content, message.clientMessageId)} />)}<TypingIndicator name={typingName} /></div>
     <Composer onSend={onSend} onTyping={onTyping} />
   </section>
 }
@@ -142,20 +178,61 @@ function Composer({ onSend, onTyping }) {
 }
 
 function CreateDialog({ open, token, conversations, userId, onClose, onCreated }) {
-  const [type, setType] = useState('DIRECT'); const [title, setTitle] = useState(''); const [query, setQuery] = useState(''); const [users, setUsers] = useState([]); const [selected, setSelected] = useState([]); const [busy, setBusy] = useState(false); const [error, setError] = useState('')
-  const selectedIds = useMemo(() => new Set(selected.map((item) => item.id)), [selected]); const userCache = useRef(new Map())
-  useEffect(() => { if (!open) return; setType('DIRECT'); setTitle(''); setQuery(''); setUsers([]); setSelected([]); setError('') }, [open])
+  const [type, setType] = useState('DIRECT'); const [title, setTitle] = useState(''); const [query, setQuery] = useState('')
+  const [users, setUsers] = useState([]); const [selected, setSelected] = useState([]); const [busy, setBusy] = useState(false); const [error, setError] = useState('')
+  const selectedIds = useMemo(() => new Set(selected.map((item) => item.id)), [selected])
+
+  useEffect(() => {
+    if (open) { setType('DIRECT'); setTitle(''); setQuery(''); setUsers([]); setSelected([]); setError('') }
+  }, [open])
+
   useEffect(() => {
     if (!open) return undefined
-    const cached = userCache.current.get(query)
-    if (cached) { setUsers(cached); return undefined }
     const controller = new AbortController()
-    const timer = setTimeout(() => searchUsers(token, query, controller.signal).then((data) => { userCache.current.set(query, data); setUsers(data) }).catch((e) => { if (e.name !== 'AbortError') setError(errorMessage(e)) }), 250)
+    const timer = setTimeout(() => searchUsers(token, query, controller.signal)
+      .then(setUsers).catch((e) => { if (e.name !== 'AbortError') setError(errorMessage(e)) }), 220)
     return () => { clearTimeout(timer); controller.abort() }
   }, [query, token, open])
-  function toggle(item) { setSelected((items) => items.some((x) => x.id === item.id) ? items.filter((x) => x.id !== item.id) : [...items, item]) }
-  async function submit(event) { event.preventDefault(); if ((type === 'DIRECT' && selected.length !== 1) || (type === 'GROUP' && selected.length < 2)) return setError(type === 'DIRECT' ? 'Choose one person.' : 'Choose at least two people.'); if (type === 'GROUP' && !title.trim()) return setError('Group title is required.'); setBusy(true); try { const existing = type === 'DIRECT' ? findDirectConversation(conversations, userId, selected[0].id) : undefined; onCreated(existing || await createConversation(token, { type, title: type === 'GROUP' ? title.trim() : undefined, memberIds: selected.map((x) => x.id) })) } catch (e) { setError(errorMessage(e)) } finally { setBusy(false) } }
-  return <Dialog open={open} title="Start a conversation" onClose={onClose}><form className="dialog-form" onSubmit={submit}><div className="segmented"><button type="button" className={type === 'DIRECT' ? 'selected' : ''} onClick={() => setType('DIRECT')}>Direct</button><button type="button" className={type === 'GROUP' ? 'selected' : ''} onClick={() => setType('GROUP')}>Group</button></div>{type === 'GROUP' && <label>Group name<input value={title} maxLength="120" onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Weekend plans" /></label>}<label>Find people<input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by name or email" /></label>{error && <div className="form-error">{error}</div>}<div className="user-results">{users.map((item) => <button type="button" key={item.id} className={`user-result ${selectedIds.has(item.id) ? 'selected' : ''}`} onClick={() => toggle(item)}><span className="avatar avatar-small">{item.displayName.slice(0, 1)}</span><span><strong>{item.displayName}</strong><small>{item.email}</small></span><span className="check">{selectedIds.has(item.id) ? '✓' : '+'}</span></button>)}</div><div className="dialog-actions"><Button type="button" variant="ghost" onClick={onClose}>Cancel</Button><Button disabled={busy}>{busy ? 'Creating…' : 'Create'}</Button></div></form></Dialog>
+
+  function toggle(item) {
+    setSelected((items) => items.some((x) => x.id === item.id)
+      ? items.filter((x) => x.id !== item.id) : [...items, item])
+  }
+
+  async function startDirect(person) {
+    setBusy(true); setError('')
+    try {
+      const existing = findDirectConversation(conversations, userId, person.id)
+      onCreated(existing || await createConversation(token, { type: 'DIRECT', memberIds: [person.id] }))
+    } catch (e) { setError(errorMessage(e)) } finally { setBusy(false) }
+  }
+
+  async function createGroup() {
+    if (selected.length < 2) return setError('Choose at least two people for a group.')
+    if (!title.trim()) return setError('Group title is required.')
+    setBusy(true); setError('')
+    try { onCreated(await createConversation(token, { type: 'GROUP', title: title.trim(), memberIds: selected.map((item) => item.id) })) }
+    catch (e) { setError(errorMessage(e)) }
+    finally { setBusy(false) }
+  }
+
+  const people = type === 'DIRECT'
+    ? users.filter((item) => item.relationshipStatus === 'CONNECTED' || findDirectConversation(conversations, userId, item.id))
+    : users
+
+  return <Dialog open={open} title="Start a conversation" onClose={onClose}>
+    <div className="dialog-form">
+      <div className="segmented"><button type="button" className={type === 'DIRECT' ? 'selected' : ''} onClick={() => setType('DIRECT')}>Direct</button><button type="button" className={type === 'GROUP' ? 'selected' : ''} onClick={() => setType('GROUP')}>Group</button></div>
+      {type === 'GROUP' && <label>Group name<input value={title} maxLength="120" onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Weekend plans" /></label>}
+      <label>{type === 'DIRECT' ? 'Connected people' : 'Add people'}<input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search by username or name" /></label>
+      {error && <div className="form-error" role="alert">{error}</div>}
+      <div className="user-results">{people.map((person) => <div className={`user-result ${selectedIds.has(person.id) ? 'selected' : ''}`} key={person.id}>
+        <span className="avatar avatar-small">{person.displayName.slice(0, 1).toUpperCase()}</span><span><strong>{person.displayName}</strong><small>@{person.username}</small></span>
+        {type === 'DIRECT' ? <button className="text-button" disabled={busy} onClick={() => startDirect(person)}>Message</button> : <button className="text-button" onClick={() => toggle(person)}>{selectedIds.has(person.id) ? 'Selected' : 'Add'}</button>}
+      </div>)}{!people.length && <p className="list-empty">{type === 'DIRECT' ? 'No connected people match this search.' : 'No people match this search.'}</p>}{type === 'GROUP' && selected.length > 0 && <small>{selected.length} selected</small>}</div>
+      <div className="dialog-actions"><Button type="button" variant="ghost" onClick={onClose}>Close</Button>{type === 'GROUP' && <Button disabled={busy || selected.length < 2 || !title.trim()} onClick={createGroup}>{busy ? 'Creating…' : 'Create group'}</Button>}</div>
+    </div>
+  </Dialog>
 }
 
 function SearchDialog({ open, token, conversations, onClose, onSelect }) {

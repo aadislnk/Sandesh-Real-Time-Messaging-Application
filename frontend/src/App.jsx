@@ -9,7 +9,7 @@ import ChatPage from './pages/ChatPage'
 export default function App() {
   return <AuthProvider><Routes>
     <Route element={<PublicOnlyRoute />}><Route path="/login" element={<LoginPage />} /><Route path="/register" element={<RegisterPage />} /></Route>
-    <Route element={<ProtectedRoute />}><Route path="/chat" element={<ChatPage />} /></Route>
+    <Route element={<ProtectedRoute />}><Route path="/*" element={<ChatPage />} /></Route>
     <Route path="*" element={<Navigate to="/chat" replace />} />
   </Routes></AuthProvider>
 }

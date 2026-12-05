@@ -2,6 +2,7 @@ package com.aadi.sandesh.repository;
 
 
 import com.aadi.sandesh.domain.Message;
+import com.aadi.sandesh.domain.enums.MessageType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -63,7 +64,7 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
             @Param("conversationIds") Collection<UUID> conversationIds
     );
     @Query("""
-            select m.conversationId, m.content
+            select m.conversationId, m.content, m.createdAt
                     from Message m
                             join ConversationMember cm
                                     on cm.conversationId = m.conversationId
@@ -79,6 +80,37 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
     List<Object[]> findLatestMessagePreviews(
             @Param("userId") UUID userId,
             @Param("conversationIds") Collection<UUID> conversationIds
+    );
+
+    @Query("""
+            select cm.conversationId, count(m.id)
+            from ConversationMember cm join Message m on m.conversationId = cm.conversationId
+            where cm.userId = :userId
+              and cm.conversationId in :conversationIds
+              and m.sequenceNumber > cm.lastReadSequence
+              and m.senderId <> :userId
+              and m.messageType = :messageType
+            group by cm.conversationId
+            """)
+    List<Object[]> findUnreadCounts(
+            @Param("userId") UUID userId,
+            @Param("conversationIds") Collection<UUID> conversationIds,
+            @Param("messageType") MessageType messageType
+    );
+
+    @Query("""
+            select count(m.id)
+            from ConversationMember cm join Message m on m.conversationId = cm.conversationId
+            where cm.userId = :userId
+              and cm.conversationId = :conversationId
+              and m.sequenceNumber > cm.lastReadSequence
+              and m.senderId <> :userId
+              and m.messageType = :messageType
+            """)
+    long countUnreadMessages(
+            @Param("userId") UUID userId,
+            @Param("conversationId") UUID conversationId,
+            @Param("messageType") MessageType messageType
     );
     @Query("""
             select m from Message m

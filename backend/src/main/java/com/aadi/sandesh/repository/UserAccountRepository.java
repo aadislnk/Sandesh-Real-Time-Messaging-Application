@@ -1,8 +1,9 @@
 package com.aadi.sandesh.repository;
 
 import com.aadi.sandesh.domain.UserAccount;
-import com.aadi.sandesh.dto.user.UserResponse;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -14,27 +15,26 @@ import java.util.UUID;
 public interface UserAccountRepository extends JpaRepository<UserAccount, UUID> {
     boolean existsByEmailIgnoreCase(String email);
 
+    boolean existsByUsernameIgnoreCase(String username);
+
     Optional<UserAccount> findByEmailIgnoreCase(String email);
 
+    Optional<UserAccount> findByUsernameIgnoreCase(String username);
+
     @Query("""
-            select new com.aadi.sandesh.dto.user.UserResponse(
-                    u.id,
-                            u.displayName,
-                                    u.email
-                    )
-                            from UserAccount u
-                                    where u.enabled = true
-                                      and u.id <> :currentUserId 
-                        AND(
-                                :query = ''
-                                OR lower(u.displayName) like lower(concat('%',:query,'%'))
-                                OR lower(u.email) like lower(concat('%',:query,'%'))
-                                )  
-                        order by lower(u.displayName) 
+            select u from UserAccount u
+            where u.enabled = true and u.id <> :currentUserId
+              and (:query = '' or lower(u.username) like concat('%', :query, '%')
+                   or lower(u.displayName) like concat('%', :query, '%'))
+            order by lower(u.username)
             """)
-    List<UserResponse> searchUsers(
+    List<UserAccount> searchUsers(
             @Param("currentUserId") UUID currentUserId,
             @Param("query") String query,
             Pageable pageable
     );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from UserAccount u where u.id = :id")
+    Optional<UserAccount> findByIdForUpdate(@Param("id") UUID id);
 }

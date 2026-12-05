@@ -1,7 +1,6 @@
 package com.aadi.sandesh.controller;
 
 import com.aadi.sandesh.dto.event.TypingEvent;
-import com.aadi.sandesh.security.ChatPrincipal;
 import com.aadi.sandesh.service.TypingService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -25,13 +24,9 @@ public class ChatWebSocketController {
             @Valid TypingEvent event
     ) {
         typingService.update(
-                userId(principal),
+                UUID.fromString(principal.getName()),
                 conversationId,
                 event.typing()
         );
-    }
-
-    private UUID userId(Principal principal) {
-        return ((ChatPrincipal) principal).userId();
     }
 }

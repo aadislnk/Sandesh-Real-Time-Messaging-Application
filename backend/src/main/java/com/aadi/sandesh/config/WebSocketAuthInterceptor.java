@@ -1,6 +1,5 @@
 package com.aadi.sandesh.config;
 
-import com.aadi.sandesh.security.ChatPrincipal;
 import com.aadi.sandesh.security.JwtService;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NonNull;
@@ -13,7 +12,10 @@ import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.messaging.support.MessageHeaderAccessor;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.stereotype.Component;
+
+import java.util.List;
 
 @Component
 @RequiredArgsConstructor
@@ -45,8 +47,9 @@ public class WebSocketAuthInterceptor implements ChannelInterceptor {
         }
 
         try {
-            var principal = jwtService.parse(authorization.substring(7));
-            accessor.setUser(principal);
+            var userId = jwtService.parseUserId(authorization.substring(7));
+            accessor.setUser(UsernamePasswordAuthenticationToken.authenticated(
+                    userId, null, List.of()));
             return message;
         } catch (Exception ex) {
             logger.warn("WebSocket CONNECT rejected: Invalid or expired token");

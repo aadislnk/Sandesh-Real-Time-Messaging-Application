@@ -4,14 +4,13 @@ import com.aadi.sandesh.dto.conversation.AddMemberRequest;
 import com.aadi.sandesh.dto.conversation.ConversationResponse;
 import com.aadi.sandesh.dto.conversation.CreateConversationRequest;
 import com.aadi.sandesh.dto.conversation.UpdateConversationRequest;
-import com.aadi.sandesh.security.CurrentUser;
 import com.aadi.sandesh.service.ConversationService;
 import org.springframework.web.bind.annotation.RestController;
 
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.core.Authentication;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -23,61 +22,60 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ConversationController {
     private final ConversationService conversationService;
-    private final CurrentUser currentUser;
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ConversationResponse created(
-            Authentication authentication,
+            @AuthenticationPrincipal UUID userId,
             @Valid @RequestBody CreateConversationRequest createConversationRequest
     ) {
-        return conversationService.create(currentUser.id(authentication), createConversationRequest);
+        return conversationService.create(userId, createConversationRequest);
     }
 
     @GetMapping("/{conversationId}")
     public ConversationResponse get(
-            Authentication authentication,
+            @AuthenticationPrincipal UUID userId,
             @PathVariable("conversationId") UUID conversationId
     ) {
-        return conversationService.get(currentUser.id(authentication), conversationId);
+        return conversationService.get(userId, conversationId);
     }
 
     @GetMapping
-    public List<ConversationResponse> list(Authentication authentication) {
-        return conversationService.list(currentUser.id(authentication));
+    public List<ConversationResponse> list(@AuthenticationPrincipal UUID userId) {
+        return conversationService.list(userId);
     }
 
     @PostMapping("/{conversationId}/members")
     public ConversationResponse addMember(
-            Authentication authentication,
+            @AuthenticationPrincipal UUID userId,
             @PathVariable("conversationId") UUID conversationId,
             @Valid @RequestBody AddMemberRequest request
     ) {
-        return conversationService.addMember(currentUser.id(authentication), conversationId, request);
+        return conversationService.addMember(userId, conversationId, request);
     }
 
     @DeleteMapping("/{conversationId}/members/{userId}")
     public ConversationResponse removeMember(
-            Authentication authentication,
+            @AuthenticationPrincipal UUID currentUserId,
             @PathVariable("conversationId") UUID conversationId,
             @PathVariable("userId") UUID userId
     ) {
-        return conversationService.removeMember(currentUser.id(authentication), conversationId, userId);
+        return conversationService.removeMember(currentUserId, conversationId, userId);
     }
 
     @PatchMapping("/{conversationId}")
     public ConversationResponse update(
-            Authentication authentication,
+            @AuthenticationPrincipal UUID currentUserId,
             @PathVariable("conversationId") UUID conversationId,
             @Valid @RequestBody UpdateConversationRequest request
     ) {
-        return conversationService.update(currentUser.id(authentication), conversationId, request);
+        return conversationService.update(currentUserId, conversationId, request);
     }
 
     @DeleteMapping("/{conversationId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(
-            Authentication authentication,
+            @AuthenticationPrincipal UUID userId,
             @PathVariable("conversationId") UUID conversationId,
             @RequestParam(
                     name = "permanent",
@@ -85,7 +83,7 @@ public class ConversationController {
             ) boolean permanent
     ) {
         conversationService.deleteForUser(
-                currentUser.id(authentication),
+                userId,
                 conversationId,
                 permanent
         );

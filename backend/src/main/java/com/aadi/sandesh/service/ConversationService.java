@@ -4,6 +4,7 @@ import com.aadi.sandesh.domain.*;
 import com.aadi.sandesh.domain.enums.ConversationType;
 import com.aadi.sandesh.domain.enums.EventType;
 import com.aadi.sandesh.domain.enums.MemberRole;
+import com.aadi.sandesh.domain.enums.MessageType;
 import com.aadi.sandesh.dto.conversation.*;
 import com.aadi.sandesh.exception.ConflictException;
 import com.aadi.sandesh.exception.NotFoundException;
@@ -20,6 +21,7 @@ import java.util.stream.Collectors;
 public class ConversationService {
 
     private final UserAccountRepository userAccountRepository;
+    private final ConnectionRequestService connectionRequestService;
     private final ConversationRepository conversationRepository;
     private final ConversationMemberRepository convMemberRepository;
     private final MessageRepository messageRepository;
@@ -50,7 +52,7 @@ public class ConversationService {
         if (request.type() == ConversationType.DIRECT) {
             var existingConversationOptional = findDuplicateDirectConversation(memberIds);
             if (existingConversationOptional.isPresent()) {
-                return toResponse(existingConversationOptional.get());
+                return toResponse(existingConversationOptional.get(), creatorId);
             }
         }
 
@@ -58,6 +60,16 @@ public class ConversationService {
 
         if (users.size() != memberIds.size()) {
             throw new NotFoundException("One or more conversation members do not exist");
+        }
+
+        if (request.type() == ConversationType.DIRECT) {
+            var otherMemberId = memberIds.stream()
+                    .filter(memberId -> !memberId.equals(creatorId))
+                    .findFirst()
+                    .orElseThrow();
+            if (!connectionRequestService.connected(creatorId, otherMemberId)) {
+                throw new ConflictException("You must be connected before starting a direct conversation.");
+            }
         }
 
         var conversation = conversationRepository.save(
@@ -96,7 +108,7 @@ public class ConversationService {
             );
         }
 
-        var response = toResponse(conversation);
+        var response = toResponse(conversation, creatorId);
 
         conversationEventService.conversationChangedForMembers(
                 recipientIds,
@@ -119,7 +131,7 @@ public class ConversationService {
         var conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new NotFoundException("Conversation not found"));
 
-        return toResponse(conversation);
+        return toResponse(conversation, userId);
     }
 
     @Transactional(readOnly = true)
@@ -133,17 +145,17 @@ public class ConversationService {
         var conversationsIds = conversations.stream()
                 .map(Conversation::getId).toList();
 
-        var latestMessagePreviews =
+        var latestMessages =
                 messageRepository.findLatestMessagePreviews(
                                 userId,
                                 conversationsIds
                         ).stream()
-                        .collect(
-                                Collectors.toMap(
-                                        row -> (UUID) row[0],
-                                        row -> (String) row[1]
-                                )
-                        );
+                        .collect(Collectors.toMap(row -> (UUID) row[0], row -> row));
+
+        var unreadCounts = messageRepository.findUnreadCounts(
+                        userId, conversationsIds, MessageType.TEXT)
+                .stream()
+                .collect(Collectors.toMap(row -> (UUID) row[0], row -> ((Number) row[1]).longValue()));
 
         var members = convMemberRepository.findConversationMemberResponses(conversationsIds);
 
@@ -170,6 +182,7 @@ public class ConversationService {
                                             member.lastReadSequence()
                                     )).toList();
 
+                    var latestMessage = latestMessages.get(conversation.getId());
                     return new ConversationResponse(
                             conversation.getId(),
                             conversation.getType(),
@@ -177,7 +190,9 @@ public class ConversationService {
                             conversation.getCreatedBy(),
                             conversation.getCreatedAt(),
                             memberResponses,
-                            latestMessagePreviews.get(conversation.getId())
+                            latestMessage == null ? null : (String) latestMessage[1],
+                            latestMessage == null ? null : (java.time.Instant) latestMessage[2],
+                            unreadCounts.getOrDefault(conversation.getId(), 0L)
                     );
                 }).toList();
     }
@@ -225,7 +240,7 @@ public class ConversationService {
                 recipientIds
         );
 
-        var response = toResponse(conversation);
+        var response = toResponse(conversation, actorId);
 
         conversationEventService.conversationChangedForMembers(
                 recipientIds,
@@ -300,7 +315,7 @@ public class ConversationService {
                 actorId
         );
 
-        var response = toResponse(conversation);
+        var response = toResponse(conversation, actorId);
 
         conversationEventService.conversationChangedForMembers(
                 recipientIds,
@@ -347,7 +362,7 @@ public class ConversationService {
                 recipientIds
         );
 
-        var response = toResponse(conversation);
+        var response = toResponse(conversation, actorId);
 
         conversationEventService.conversationChangedForMembers(
                 recipientIds,
@@ -415,12 +430,11 @@ public class ConversationService {
         return conversationRepository.findExistingDirectConversation(ConversationType.DIRECT, memberIds);
     }
 
-    private ConversationResponse toResponse(Conversation conversation) {
+    private ConversationResponse toResponse(Conversation conversation, UUID userId) {
         var memberResponses = convMemberRepository.findMemberResponses(conversation.getId());
 
-        var latestMessagePreview = messageRepository
+        var latestMessage = messageRepository
                 .findTopByConversationIdOrderBySequenceNumberDesc(conversation.getId())
-                .map(Message::getContent)
                 .orElse(null);
 
         return new ConversationResponse(
@@ -430,7 +444,9 @@ public class ConversationService {
                 conversation.getCreatedBy(),
                 conversation.getCreatedAt(),
                 memberResponses,
-                latestMessagePreview
+                latestMessage == null ? null : latestMessage.getContent(),
+                latestMessage == null ? null : latestMessage.getCreatedAt(),
+                messageRepository.countUnreadMessages(userId, conversation.getId(), MessageType.TEXT)
         );
     }
 }

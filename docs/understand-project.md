@@ -44,20 +44,20 @@ Isliye message ka “database mein save hona” aur “live screen par dikhna”
 
 ### Technology stack aur uska practical reason
 
-| Layer | Technology | Is project mein practical role |
-|---|---|---|
-| UI | React 18 | Component-based chat screen aur state management |
-| Routing | React Router | `/login`, `/register`, `/chat` aur protected/public routes |
-| Build/dev server | Vite | Fast frontend development aur production bundle |
-| REST client | Browser `fetch` | Auth, conversations, messages, receipts, search |
-| Real-time client | `@stomp/stompjs` | STOMP CONNECT, user subscription, typing events |
-| Backend | Spring Boot | HTTP controllers, validation, dependency injection, scheduling |
-| Persistence | Spring Data JPA + PostgreSQL | Users, conversations, messages, receipts, outbox |
-| Schema management | Liquibase SQL changelogs | Repeatable, ordered database migrations |
-| Authentication | Spring Security + JJWT | Stateless Bearer JWT validation |
-| Real-time broker | Spring WebSocket/STOMP | Browser connection aur user destinations |
-| Cross-instance messaging | Redis Streams + Pub/Sub | Durable-ish event handoff aur live fan-out |
-| Observability | Actuator + Micrometer Prometheus | Health endpoints aur delivery/outbox counters |
+| Layer                    | Technology                       | Is project mein practical role                                 |
+| ------------------------ | -------------------------------- | -------------------------------------------------------------- |
+| UI                       | React 18                         | Component-based chat screen aur state management               |
+| Routing                  | React Router                     | `/login`, `/register`, `/chat` aur protected/public routes     |
+| Build/dev server         | Vite                             | Fast frontend development aur production bundle                |
+| REST client              | Browser `fetch`                  | Auth, conversations, messages, receipts, search                |
+| Real-time client         | `@stomp/stompjs`                 | STOMP CONNECT, user subscription, typing events                |
+| Backend                  | Spring Boot                      | HTTP controllers, validation, dependency injection, scheduling |
+| Persistence              | Spring Data JPA + PostgreSQL     | Users, conversations, messages, receipts, outbox               |
+| Schema management        | Liquibase SQL changelogs         | Repeatable, ordered database migrations                        |
+| Authentication           | Spring Security + JJWT           | Stateless Bearer JWT validation                                |
+| Real-time broker         | Spring WebSocket/STOMP           | Browser connection aur user destinations                       |
+| Cross-instance messaging | Redis Streams + Pub/Sub          | Durable-ish event handoff aur live fan-out                     |
+| Observability            | Actuator + Micrometer Prometheus | Health endpoints aur delivery/outbox counters                  |
 
 Yeh project sirf “WebSocket chat” nahi hai. Iska important design point hai: **REST durable command/query ke liye, outbox + Redis event delivery ke liye, aur WebSocket UI notification ke liye.**
 
@@ -401,16 +401,16 @@ Invalid token par filter context clear karta hai; protected endpoint Spring Secu
 
 ### Message send path ke important inputs/outputs
 
-| Step | Input | Output/state change | Failure |
-|---|---|---|---|
-| Membership | conversation ID, sender ID | member confirmed | `403 FORBIDDEN` |
-| Idempotency lookup | sender + client ID | existing response ya new send | content/conversation mismatch par `409` |
-| Rate limit | sender ID | Redis/local counter | limit cross par `429` |
-| Sequence lock | conversation ID | serialized sequence allocation | database error par transaction rollback |
-| Message save | content, sender, sequence | durable `messages` row | rollback |
-| Receipt save | recipients | one receipt per recipient | rollback |
-| Outbox save | event JSON | delivery intent durable | rollback |
-| Frontend merge | server response | optimistic row canonical row se replace | failed UI retry state |
+| Step               | Input                      | Output/state change                     | Failure                                 |
+| ------------------ | -------------------------- | --------------------------------------- | --------------------------------------- |
+| Membership         | conversation ID, sender ID | member confirmed                        | `403 FORBIDDEN`                         |
+| Idempotency lookup | sender + client ID         | existing response ya new send           | content/conversation mismatch par `409` |
+| Rate limit         | sender ID                  | Redis/local counter                     | limit cross par `429`                   |
+| Sequence lock      | conversation ID            | serialized sequence allocation          | database error par transaction rollback |
+| Message save       | content, sender, sequence  | durable `messages` row                  | rollback                                |
+| Receipt save       | recipients                 | one receipt per recipient               | rollback                                |
+| Outbox save        | event JSON                 | delivery intent durable                 | rollback                                |
+| Frontend merge     | server response            | optimistic row canonical row se replace | failed UI retry state                   |
 
 ### Event shape
 
@@ -655,21 +655,21 @@ Frontend `httpClient` network error ko `ApiError` banata hai, 401 par auth event
 
 ### Failure behavior matrix
 
-| Situation | Actual behavior |
-|---|---|
-| Invalid form | Frontend submit se pehle local message |
-| Invalid backend input | Bean validation + `400` |
-| Duplicate direct conversation | Existing direct conversation return |
-| Duplicate message retry | Same `clientMessageId` ka existing response |
-| Same client ID with different content | `409` |
-| Receiver offline | DB message remains; reconnect sync |
-| WebSocket close | STOMP reconnect; status UI update |
-| Redis Stream unavailable | Worker logs and retries later |
-| Outbox publish fail | exponential retry, max 10 attempts |
-| Worker transient fail | Stream record unacknowledged |
-| Poison event | acknowledge/dead-letter metric, blocking avoid |
-| Repeated receipt | monotonic no-op |
-| Concurrent send | conversation pessimistic lock + unique sequence |
+| Situation                             | Actual behavior                                 |
+| ------------------------------------- | ----------------------------------------------- |
+| Invalid form                          | Frontend submit se pehle local message          |
+| Invalid backend input                 | Bean validation + `400`                         |
+| Duplicate direct conversation         | Existing direct conversation return             |
+| Duplicate message retry               | Same `clientMessageId` ka existing response     |
+| Same client ID with different content | `409`                                           |
+| Receiver offline                      | DB message remains; reconnect sync              |
+| WebSocket close                       | STOMP reconnect; status UI update               |
+| Redis Stream unavailable              | Worker logs and retries later                   |
+| Outbox publish fail                   | exponential retry, max 10 attempts              |
+| Worker transient fail                 | Stream record unacknowledged                    |
+| Poison event                          | acknowledge/dead-letter metric, blocking avoid  |
+| Repeated receipt                      | monotonic no-op                                 |
+| Concurrent send                       | conversation pessimistic lock + unique sequence |
 
 Potential improvements ko implemented behavior se alag rakho: automatic outbox cleanup, dead-letter replay UI, richer retry telemetry, pagination UI for older-than-latest history, and stronger client-side security current code mein fully verify nahi hain.
 

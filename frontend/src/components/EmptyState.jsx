@@ -1,3 +1,3 @@
-export default function EmptyState({ title, children, icon = '✦' }) {
-  return <div className="state empty-state"><span className="empty-icon">{icon}</span><strong>{title}</strong>{children && <p>{children}</p>}</div>
+export default function EmptyState({ title, children }) {
+  return <div className="state empty-state"><strong>{title}</strong>{children && <p>{children}</p>}</div>
 }

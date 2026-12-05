@@ -20,6 +20,9 @@ public class UserAccount {
     @Column(name = "display_name", nullable = false, length = 80)
     private String displayName;
 
+    @Column(nullable = false, unique = true, length = 40)
+    private String username;
+
     @Column(nullable = false, unique = true, length = 254)
     private String email;
 
@@ -35,9 +38,10 @@ public class UserAccount {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    public UserAccount(String displayName, String email, String passwordHash) {
+    public UserAccount(String displayName, String username, String email, String passwordHash) {
         this.id = UUID.randomUUID();
         this.displayName = displayName;
+        this.username = username.strip().toLowerCase(Locale.ROOT);
         this.email = email.strip().toLowerCase(Locale.ROOT);
         this.passwordHash = passwordHash;
         this.enabled = true;

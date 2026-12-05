@@ -1,16 +1,16 @@
 package com.aadi.sandesh.controller;
 
 import com.aadi.sandesh.dto.user.UserResponse;
-import com.aadi.sandesh.security.CurrentUser;
 import com.aadi.sandesh.service.UserDirectoryService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.core.Authentication;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/users")
@@ -18,15 +18,14 @@ import java.util.List;
 public class UserController {
 
     private final UserDirectoryService userDirectoryService;
-    private final CurrentUser currentUser;
 
     @GetMapping
     public List<UserResponse> list(
-            Authentication authentication,
+            @AuthenticationPrincipal UUID userId,
             @RequestParam(defaultValue = "") String q
     ) {
         return userDirectoryService.searchUsers(
-                currentUser.id(authentication),
+                userId,
                 q
         );
     }

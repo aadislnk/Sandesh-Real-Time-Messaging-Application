@@ -25,10 +25,14 @@ public class AuthService {
         if (userAccountRepository.existsByEmailIgnoreCase(request.email())) {
             throw new ConflictException("An account with this email already exists.");
         }
+        if (userAccountRepository.existsByUsernameIgnoreCase(request.username())) {
+            throw new ConflictException("An account with this username already exists.");
+        }
 
         var user = userAccountRepository.save(
                 new UserAccount(
                         request.displayName(),
+                        request.username(),
                         request.email(),
                         passwordEncoder.encode(request.password())
                 )
@@ -39,7 +43,9 @@ public class AuthService {
 
     @Transactional(readOnly = true)
     public AuthResponse login(LoginRequest request) {
-        var user = userAccountRepository.findByEmailIgnoreCase(request.email())
+        var identity = request.email().strip();
+        var user = userAccountRepository.findByEmailIgnoreCase(identity)
+                .or(() -> userAccountRepository.findByUsernameIgnoreCase(identity))
                 .orElseThrow(() -> new UnauthorizedException("Invalid email or password."));
 
         if (!user.isEnabled() || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
@@ -51,6 +57,6 @@ public class AuthService {
     private AuthResponse response(UserAccount user) {
         var token = jwtService.issue(user);
         return new AuthResponse(token.value(), "Bearer", token.expiresAt(),
-                user.getId(), user.getDisplayName(), user.getEmail());
+                user.getId(), user.getDisplayName(), user.getUsername(), user.getEmail());
     }
 }

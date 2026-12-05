@@ -9,6 +9,7 @@ public record AuthResponse(
         Instant expiresAt,
         UUID userId,
         String displayName,
+        String username,
         String email
 ) {
 }

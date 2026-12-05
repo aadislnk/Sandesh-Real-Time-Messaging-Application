@@ -23,7 +23,7 @@ export function AuthProvider({ children }) {
   }, [session, logout])
 
   const value = useMemo(() => ({ session, token: session?.accessToken, user: session ? {
-    id: session.userId, displayName: session.displayName, email: session.email
+    id: session.userId, displayName: session.displayName, username: session.username, email: session.email
   } : null, signIn, logout }), [session, signIn, logout])
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
