@@ -16,11 +16,11 @@ export class ApiError extends Error {
 export function errorMessage(error, fallback = 'Something went wrong.') {
   if (error instanceof ApiError) {
     if (error.status === 401) {
-      if (error.path === '/api/auth/login') return error.message || 'Invalid email or password.'
+      if (error.path === '/api/auth/login') return 'Invalid credentials.'
       return 'Your session has expired. Please sign in again.'
     }
     if (error.status === 403) {
-      if (error.path === '/api/auth/login') return 'Invalid email or password.'
+      if (error.path === '/api/auth/login') return 'Invalid credentials.'
       return 'You do not have permission to do that.'
     }
     if (error.status === 404) return 'That item is no longer available.'

@@ -14,9 +14,9 @@ describe('ApiError', () => {
       status: 401,
       message: 'Invalid email or password.',
       path: '/api/auth/login'
-    }))).toBe('Invalid email or password.')
+    }))).toBe('Invalid credentials.')
   })
   it('does not show a permission error for a login response', () => {
-    expect(errorMessage(new ApiError({ status: 403, path: '/api/auth/login' }))).toBe('Invalid email or password.')
+    expect(errorMessage(new ApiError({ status: 403, path: '/api/auth/login' }))).toBe('Invalid credentials.')
   })
 })

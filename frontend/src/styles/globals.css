@@ -327,7 +327,6 @@ button:disabled { cursor: not-allowed }
 .auth-switch { margin: 23px 0 0; color: var(--muted); font-size: 12px; text-align: center }
 .auth-switch a { color: var(--accent); font-weight: 600; text-decoration: none }
 .auth-switch a:hover { text-decoration: underline; text-underline-offset: 3px }
-
 @media (max-width: 1000px) and (min-width: 701px) {
   .app-shell { grid-template-columns: 190px 290px minmax(0, 1fr) }
   .app-shell.app-section-discover, .app-shell.app-section-requests { grid-template-columns: 190px minmax(0, 1fr) }
