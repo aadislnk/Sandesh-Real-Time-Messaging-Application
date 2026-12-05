@@ -37,7 +37,6 @@ export default defineConfig(({ mode }) => {
   ],
       proxy
     },
-    preview: { host: true, proxy },
-    test: { environment: 'jsdom' }
+    preview: { host: true, proxy }
   }
 })
